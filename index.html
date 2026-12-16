@@ -1,0 +1,203 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#dccbff">
+<title>Naomi's Bubbles</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#e9d0f8">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Naomi's Bubbles">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#e9d0f8;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}canvas{display:block;width:100vw;height:100vh;height:100dvh;touch-action:none}</style></head>
+<body><canvas id="c"></canvas><script>
+// Naomi's Bubbles: any touch pops a big bubble. Each color plays its own note; pop 5 in a row (a streak) for a rainbow.
+const cv=document.getElementById('c'),g=cv.getContext('2d');
+let W=0,H=0,U=0,dpr=1,T=0;
+function fit(){dpr=Math.min(window.devicePixelRatio||1,2);W=innerWidth;H=innerHeight;U=Math.min(W,H);cv.width=W*dpr;cv.height=H*dpr;paint();}
+// color (rgb) + pentatonic note, so any pops sound pretty together
+const COL=[{c:'255,126,182',f:523.25},{c:'180,130,255',f:587.33},{c:'110,198,255',f:659.25},{c:'255,215,94',f:783.99},{c:'111,227,180',f:880},{c:'255,154,118',f:1046.5}];
+const RAIN=['#ff7a8a','#ffb066','#ffe066','#7ee0a0','#6ec6ff','#b48cff'];
+const STREAK_EVERY=5, STREAK_GAP=2.4;   // tune: pops per rainbow, seconds allowed between pops
+let bubbles=[],parts=[],rb=[],bg=[],streak=0,lastPop=-99,pops=0;
+
+const PULL=.04;    // tune: gentle pull toward screen center (0 = none), keeps bubbles from piling up at the edges
+const BOUNCE=.7;   // tune: bubbles bounce when centers are closer than (r1+r2)*BOUNCE, so edges overlap slightly first
+// w/wt/wa (wobble size, age, direction) and age (pop-in on the first screen) are looks only
+function mk(scatter){const r=U*(.11+Math.random()*.08),sp=U*(.05+Math.random()*.06);let x,y,a;
+  if(scatter){x=Math.random()*W;y=Math.random()*H;a=Math.random()*6.28;}
+  else{const e=Math.random()*4|0,m=r+10;   // enter from any edge, aim at a random spot in the middle
+    x=e===0?-m:e===1?W+m:Math.random()*W;y=e===2?-m:e===3?H+m:Math.random()*H;
+    if(e<2)y=Math.random()*H;else x=Math.random()*W;
+    a=Math.atan2(H*(.2+Math.random()*.6)-y,W*(.2+Math.random()*.6)-x);}
+  bubbles.push({x,y,r,ci:Math.random()*COL.length|0,sp,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,ph:Math.random()*6.28,t:Math.random()*10,in:scatter,
+    w:0,wt:9,wa:0,age:scatter?-(bubbles.length%6)*.07:9});}
+const target=()=>Math.round(4+W*H/(U*U)*2);
+function init(){fit();bubbles=[];bg=[];for(let i=0;i<target();i++)mk(true);
+  for(let i=0;i<14;i++){const r=.03+Math.random()*.06;bg.push({x:Math.random(),y:Math.random(),r,v:.004+r*.3,a:.3+r*6,ph:Math.random()*6.28});}}   // bigger = nearer = faster and brighter
+
+// ---- art: everything that never changes is painted once into offscreen canvases (on load and on resize), then stamped each frame ----
+const A={},BK=1.16;   // A: the sprites. BK: bubble sprite size / bubble diameter (leaves room for the glow)
+const can=(w,h)=>{const c=document.createElement('canvas');c.width=Math.max(1,Math.ceil(w));c.height=Math.max(1,Math.ceil(h));return c;};
+let vs=7;const vr=()=>(vs=vs*16807%2147483647)/2147483647;   // scenery has its own random numbers, so it never disturbs the bubbles'
+const clamp=t=>Math.max(0,Math.min(1,t)),back=t=>{t=clamp(t)-1;return 1+2.2*t*t*t+1.2*t*t;};   // back: ease out with a little overshoot
+const stops=(q,s)=>{for(let i=0;i<s.length;i+=2)q.addColorStop(s[i],s[i+1]);return q;};
+const rad=(x,x0,y0,r0,x1,y1,r1,s)=>stops(x.createRadialGradient(x0,y0,r0,x1,y1,r1),s);
+const lin=(x,x0,y0,x1,y1,s)=>stops(x.createLinearGradient(x0,y0,x1,y1),s);
+const WH='255,255,255';
+
+function mkBubble(c,c2,S){const cn=can(S,S),x=cn.getContext('2d'),m=S/2,R=m/BK,mix=(q,k,t)=>q.split(',').map(v=>v*k+t|0).join(','),dk=mix(c,.84,0),sh=mix(c2,.55,115);
+  x.fillStyle=rad(x,m,m,R*.9,m,m,m,[0,`rgba(${c},.42)`,1,`rgba(${c},0)`]);x.beginPath();x.arc(m,m,m,0,7);x.arc(m,m,R*.98,0,7);x.fill('evenodd');   // glow
+  x.save();x.beginPath();x.arc(m,m,R,0,7);x.clip();
+  x.fillStyle=rad(x,m-R*.28,m-R*.32,R*.05,m,m,R,[0,`rgba(${WH},.72)`,.48,`rgba(${c},.3)`,.8,`rgba(${c},.62)`,1,`rgba(${c},.96)`]);x.fillRect(0,0,S,S);   // film: clear middle, strong edge
+  x.fillStyle=rad(x,m+R*.42,m+R*.5,0,m+R*.42,m+R*.5,R*.8,[0,`rgba(${sh},.6)`,1,`rgba(${sh},0)`]);x.fillRect(0,0,S,S);   // soap sheen: a pale wash of the neighbor color
+  x.fillStyle=rad(x,m-R*.12,m-R*.2,R*.78,m,m,R*1.02,[0,`rgba(${dk},0)`,1,`rgba(${dk},.34)`]);x.fillRect(0,0,S,S);   // slightly deeper edge on the shaded side
+  x.restore();x.lineCap='round';
+  x.lineWidth=R*.05;x.strokeStyle=`rgba(${WH},.92)`;x.beginPath();x.arc(m,m,R*.975,0,7);x.stroke();
+  x.lineWidth=R*.07;x.strokeStyle=`rgba(${WH},.5)`;x.beginPath();x.arc(m,m,R*.78,.3,1.2);x.stroke();   // light bouncing back, lower right
+  x.lineWidth=R*.05;x.strokeStyle=`rgba(${WH},.5)`;x.beginPath();x.arc(m,m,R*.8,Math.PI+.2,Math.PI+.8);x.stroke();
+  x.fillStyle=`rgba(${WH},.95)`;x.beginPath();x.ellipse(m-R*.36,m-R*.42,R*.2,R*.115,-.7,0,7);x.fill();
+  x.beginPath();x.arc(m-R*.07,m-R*.6,R*.045,0,7);x.fill();return cn;}
+function mkStar(S){const cn=can(S,S),x=cn.getContext('2d'),m=S/2;x.translate(m,m);x.shadowColor='#fff';x.shadowBlur=S*.12;x.fillStyle='#fff';
+  x.beginPath();x.moveTo(m*.74,0);for(let i=1;i<=4;i++){const a=i*Math.PI/2,b=a-Math.PI/4;x.quadraticCurveTo(Math.cos(b)*m*.1,Math.sin(b)*m*.1,Math.cos(a)*m*.74,Math.sin(a)*m*.74);}
+  x.fill();x.fill();return cn;}
+function mkDisc(S,s){const cn=can(S,S),x=cn.getContext('2d'),m=S/2;x.fillStyle=rad(x,m,m,0,m,m,m,s);x.fillRect(0,0,S,S);return cn;}
+function mkConfetti(sh,c){const S=48,cn=can(S,S),x=cn.getContext('2d'),s=S*.4;x.translate(S/2,S/2);x.fillStyle=x.strokeStyle=`rgb(${c})`;x.lineJoin='round';x.beginPath();
+  if(sh===0){x.moveTo(0,s*.95);x.bezierCurveTo(-s*1.45,-s*.05,-s*.65,-s*1.15,0,-s*.4);x.bezierCurveTo(s*.65,-s*1.15,s*1.45,-s*.05,0,s*.95);}   // heart
+  else if(sh===1){for(let i=0;i<10;i++){const a=i*Math.PI/5-Math.PI/2,r=i%2?s*.42:s*.9;x.lineTo(Math.cos(a)*r,Math.sin(a)*r);}x.closePath();x.lineWidth=s*.2;x.stroke();}   // star
+  else x.arc(0,0,s*.7,0,7);
+  x.fill();x.fillStyle=`rgba(${WH},.55)`;x.beginPath();x.ellipse(-s*.3,-s*.32,s*.2,s*.12,-.6,0,7);x.fill();return cn;}
+// one puffy cloud lump: back-to-front balls, each lit from the top-left
+function puffs(x,list,body,edge){for(const [px,py,r] of list){x.fillStyle=rad(x,px-r*.25,py-r*.5,r*.05,px,py,r,[0,'#fff',.7,`rgb(${body})`,1,`rgb(${edge})`]);x.beginPath();x.arc(px,py,r,0,7);x.fill();}}
+// a bank of clouds that tiles sideways: big lumps of mixed heights, small ones tucked in front, a soft solid mass below
+function mkClouds(w,h,body,edge){const cn=can(w*dpr,h*dpr),x=cn.getContext('2d'),n=Math.max(3,Math.round(w/(h*.55))),L=[],F=[];x.scale(dpr,dpr);
+  for(let i=0;i<n;i++){const px=(i+vr()*.8)/n*w,r=h*(.22+vr()*.22),py=h*(.04+vr()*.24)+r,qx=(i+.5+vr()*.7)/n*w,qr=h*(.12+vr()*.1),qy=h*(.5+vr()*.14);
+    for(const o of[-w,0,w]){L.push([px+o,py,r]);F.push([qx+o,qy,qr]);}}
+  puffs(x,L.sort((a,b)=>a[1]-b[1]).concat(F),body,edge);x.fillStyle=lin(x,0,h*.52,0,h*.9,[0,`rgba(${body},0)`,1,`rgba(${body},1)`]);x.fillRect(0,h*.5,w,h*.5);return cn;}
+function mkRainbow(){const R=Math.min(W*.46,H*.4),band=U*.045,pad=band*2.5,w=2*(R+pad),h=R+pad+band*3.3,cn=can(w*dpr,h*dpr),x=cn.getContext('2d'),mid=R-band*2.5;
+  x.scale(dpr,dpr);x.translate(w/2,R+pad);A.ry=R+pad;A.rw=w;A.rh=h;A.rr=mid;
+  x.save();x.shadowColor='#fff';x.shadowBlur=band*1.1*dpr;x.strokeStyle=`rgba(${WH},.85)`;x.lineWidth=band*6;x.beginPath();x.arc(0,0,mid,Math.PI,0);x.stroke();x.restore();   // white halo
+  RAIN.forEach((col,i)=>{x.strokeStyle=col;x.lineWidth=band+1;x.beginPath();x.arc(0,0,R-i*band,Math.PI,0);x.stroke();});
+  x.strokeStyle=`rgba(${WH},.3)`;x.lineWidth=band*.2;RAIN.forEach((col,i)=>{x.beginPath();x.arc(0,0,R-i*band+band*.2,Math.PI,0);x.stroke();});   // ribbon shine
+  for(const s of[-1,1])puffs(x,[[-3,.5,1.5],[3.6,.6,1.3],[-1.5,-.5,2.1],[2.3,-.2,1.9],[.5,-.9,2.3],[0,.9,2.2]].map(([px,py,r])=>[s*mid+px*band,py*band,r*band]),'255,244,252','240,214,244');
+  return cn;}
+function paint(){vs=7;const D=Math.hypot(W,H),lx=W*.12,ly=-H*.04;
+  const b=A.bg=can(W*dpr,H*dpr),x=b.getContext('2d');x.scale(dpr,dpr);
+  x.fillStyle=lin(x,0,0,0,H,[0,'#d6c4ff',.5,'#efcdf5',1,'#ffc9e0']);x.fillRect(0,0,W,H);
+  x.fillStyle=rad(x,lx,ly,0,lx,ly,D*.8,[0,'rgba(255,247,226,.9)',.3,'rgba(255,238,236,.38)',1,'rgba(255,238,236,0)']);x.fillRect(0,0,W,H);   // warm light, top left
+  for(let i=0;i<5;i++){const a=.22+i*.27+vr()*.08,wd=.03+vr()*.045,L=D*(.6+vr()*.35),ex=lx+Math.cos(a)*L,ey=ly+Math.sin(a)*L;   // soft rays
+    x.fillStyle=lin(x,lx,ly,ex,ey,[0,`rgba(${WH},.2)`,1,`rgba(${WH},0)`]);x.beginPath();x.moveTo(lx,ly);x.lineTo(lx+Math.cos(a-wd)*L,ly+Math.sin(a-wd)*L);x.lineTo(lx+Math.cos(a+wd)*L,ly+Math.sin(a+wd)*L);x.fill();}
+  x.fillStyle=rad(x,W/2,H/2,U*.45,W/2,H/2,D*.62,[0,'rgba(160,112,210,0)',1,'rgba(160,112,210,.24)']);x.fillRect(0,0,W,H);   // darker corners
+  for(let i=0;i<50;i++){x.fillStyle=`rgba(${WH},${.25+vr()*.5})`;x.beginPath();x.arc(vr()*W,vr()*H*.85,U*(.002+vr()*.004),0,7);x.fill();}   // fairy dust
+  const ch=Math.min(U,H*.6),h0=ch*.42;x.globalAlpha=.55;x.drawImage(mkClouds(W,h0,'228,208,250','212,188,240'),0,H-h0*.98,W,h0);x.globalAlpha=1;   // far clouds, baked in (ch keeps them low on a wide screen)
+  A.h1=ch*.34;A.c1=mkClouds(W,A.h1,'244,226,252','228,206,244');A.h2=ch*.26;A.c2=mkClouds(W,A.h2,'255,241,248','250,220,238');   // two drifting cloud layers
+  A.tw=[];for(let i=0;i<9;i++)A.tw.push({x:vr(),y:vr()*.7,s:.03+vr()*.035,ph:vr()*6.28,sp:.7+vr()*1.1});   // twinkling stars
+  const S=Math.min(512,Math.ceil(U*.2*2*BK*dpr));A.bub=COL.map((q,i)=>mkBubble(q.c,COL[(i+1)%COL.length].c,S));A.mini=COL.map((q,i)=>mkBubble(q.c,COL[(i+1)%COL.length].c,72));
+  A.star=mkStar(96);A.glow=mkDisc(128,[0,`rgba(${WH},.95)`,.35,`rgba(${WH},.45)`,1,`rgba(${WH},0)`]);
+  A.bokeh=mkDisc(128,[0,`rgba(${WH},.1)`,.76,`rgba(${WH},.16)`,.9,`rgba(${WH},.34)`,1,`rgba(${WH},0)`]);
+  A.conf=[0,1,2].map(sh=>COL.map(q=>mkConfetti(sh,q.c)));A.rain=mkRainbow();}
+
+// ---- sound (WebAudio, silent if unavailable) ----
+let ac,nb;
+function unlock(){if(!ac){const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;ac=new AC();
+  nb=ac.createBuffer(1,ac.sampleRate*.05,ac.sampleRate);const d=nb.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=(Math.random()*2-1)*(1-i/d.length);}
+  if(ac.state==='suspended')ac.resume();}
+function note(f,v,d,t0){if(!ac)return;const t=ac.currentTime+(t0||0),o=ac.createOscillator(),o2=ac.createOscillator(),gn=ac.createGain(),g2=ac.createGain();
+  o.frequency.value=f;o2.type='triangle';o2.frequency.value=f*2;g2.gain.value=.25;o2.connect(g2);g2.connect(gn);o.connect(gn);gn.connect(ac.destination);
+  gn.gain.setValueAtTime(0,t);gn.gain.linearRampToValueAtTime(v,t+.008);gn.gain.exponentialRampToValueAtTime(.0001,t+d);
+  o.start(t);o2.start(t);o.stop(t+d);o2.stop(t+d);}
+function pip(v){if(!ac)return;const s=ac.createBufferSource(),f=ac.createBiquadFilter(),gn=ac.createGain();s.buffer=nb;f.type='highpass';f.frequency.value=1800;gn.gain.value=v;s.connect(f);f.connect(gn);gn.connect(ac.destination);s.start();}
+
+// ---- effects. Particle kinds (k): 0 spray of baby bubbles, 1 sparkle, 2 confetti, 3 ring, 4 the popped bubble's skin, 5 baby bubble floating up, 6 flash ----
+const wobble=(b,w,a)=>{b.w=w;b.wt=0;b.wa=a;};
+const sparkle=(x,y,s,sz,life)=>{const a=Math.random()*6.28;parts.push({k:1,x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,life,max:life,sz,a});};
+function burst(x,y,ci,n,r){
+  parts.push({k:6,x,y,vx:0,vy:0,life:.28,max:.28,sz:r*1.5},{k:4,x,y,vx:0,vy:0,life:.2,max:.2,ci,sz:r},{k:3,x,y,vx:0,vy:0,life:.45,max:.45,c:COL[ci].c,sz:r*.7});
+  for(let i=0;i<n;i++){const a=Math.random()*6.28,s=U*(.25+Math.random()*.45);parts.push({k:0,x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,life:.7,max:.7,ci,sz:U*(.012+Math.random()*.012)});}
+  for(let i=0;i<6;i++)sparkle(x,y,U*(.15+Math.random()*.3),U*(.02+Math.random()*.02),.9);
+  for(let i=0;i<3;i++)parts.push({k:5,x:x+(Math.random()-.5)*r,y:y+(Math.random()-.5)*r,vx:(Math.random()-.5)*U*.1,vy:-U*(.03+Math.random()*.08),life:1.5,max:1.5,ci,sz:U*(.016+Math.random()*.014),a:Math.random()*6.28});}
+function rainbow(){rb.push({t:0});
+  for(let i=0;i<40;i++)parts.push({k:2,x:Math.random()*W,y:-20-Math.random()*H*.3,vx:(Math.random()-.5)*60,vy:U*(.2+Math.random()*.25),life:3.5,max:3.5,ci:i%6,sh:i%3,sz:U*(.017+Math.random()*.015),a:Math.random()*6});
+  for(const b of bubbles)wobble(b,.12,Math.PI/2);   // every bubble does a happy jiggle
+  COL.forEach((q,k)=>note(q.f,.16,1,k*.07));note(2093,.1,1.4,.45);}
+function pop(b,x,y){bubbles.splice(bubbles.indexOf(b),1);pops++;
+  streak=T-lastPop<STREAK_GAP?streak+1:1;lastPop=T;
+  burst(b.x,b.y,b.ci,14,b.r);note(COL[b.ci].f,.28,1.1);pip(.18);
+  for(const o of bubbles)if(Math.hypot(o.x-b.x,o.y-b.y)<(o.r+b.r)*1.5)wobble(o,.1,Math.atan2(o.y-b.y,o.x-b.x));   // neighbors feel the pop
+  if(streak%STREAK_EVERY===0)rainbow();}
+
+// ---- input: any touch pops the nearest bubble if close enough; dragging a finger through bubbles pops them too ----
+const down={};
+function hit(x,y,reach){let best=null,bs=reach;for(const b of bubbles){const s=Math.hypot(x-b.x,y-b.y)/b.r;if(s<bs){bs=s;best=b;}}return best;}
+addEventListener('pointerdown',e=>{if(e.preventDefault)e.preventDefault();unlock();down[e.pointerId]={x:e.clientX,y:e.clientY};
+  const b=hit(e.clientX,e.clientY,2.2);
+  if(b)pop(b);else{parts.push({k:3,x:e.clientX,y:e.clientY,vx:0,vy:0,life:.35,max:.35,c:WH,sz:U*.03});for(let i=0;i<4;i++)sparkle(e.clientX,e.clientY,U*(.1+Math.random()*.15),U*.02,.5);note(1318.5,.06,.4);}});
+addEventListener('pointermove',e=>{const d=down[e.pointerId];if(!d)return;const b=hit(e.clientX,e.clientY,1);
+  if(b)pop(b);else if(Math.hypot(e.clientX-d.x,e.clientY-d.y)>U*.06){d.x=e.clientX;d.y=e.clientY;sparkle(d.x,d.y,U*.03,U*(.016+Math.random()*.014),.55);}});   // a dragged finger leaves a sparkle trail
+['pointerup','pointercancel'].forEach(t=>addEventListener(t,e=>{delete down[e.pointerId];}));
+addEventListener('contextmenu',e=>e.preventDefault&&e.preventDefault());
+addEventListener('resize',()=>{fit();});
+
+// ---- update / draw ----
+function update(dt){T+=dt;
+  for(const b of bubbles){b.t+=dt;b.wt+=dt;b.age+=dt;b.vx+=(W/2-b.x)*PULL*dt;b.vy+=(H/2-b.y)*PULL*dt;b.x+=b.vx*dt;b.y+=b.vy*dt;
+    const s=Math.hypot(b.vx,b.vy)||1,k=1+(b.sp/s-1)*Math.min(1,dt*.8);b.vx*=k;b.vy*=k;   // ease back to cruising speed
+    if(b.x>0&&b.x<W&&b.y>0&&b.y<H)b.in=true;}
+  for(let i=0;i<bubbles.length;i++)for(let j=i+1;j<bubbles.length;j++){const a=bubbles[i],c=bubbles[j];
+    let dx=c.x-a.x,dy=c.y-a.y,d=Math.hypot(dx,dy)||.01;const m=(a.r+c.r)*BOUNCE;
+    if(d<m){dx/=d;dy/=d;const o=(m-d)/2;a.x-=dx*o;a.y-=dy*o;c.x+=dx*o;c.y+=dy*o;
+      const vn=(c.vx-a.vx)*dx+(c.vy-a.vy)*dy;
+      if(vn<0){a.vx+=vn*dx;a.vy+=vn*dy;c.vx-=vn*dx;c.vy-=vn*dy;   // equal-mass bounce along the line of centers
+        const q=Math.min(1,-vn/(U*.12))*.16,an=Math.atan2(dy,dx);if(q>.03){if(a.wt>.25)wobble(a,q,an);if(c.wt>.25)wobble(c,q,an);}}}}   // and a squash where they met
+  bubbles=bubbles.filter(b=>!b.in||(b.x>-b.r*1.5&&b.x<W+b.r*1.5&&b.y>-b.r*1.5&&b.y<H+b.r*1.5));
+  while(bubbles.length<target())mk(false);
+  for(const p of parts){p.life-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;
+    if(p.k===0){p.vx*=.97;p.vy=p.vy*.97+U*.4*dt;}
+    else if(p.k===2)p.x+=Math.sin(T*2.2+p.a)*U*.05*dt;
+    else if(p.k===5){p.vy-=U*.12*dt;p.x+=Math.sin(T*4+p.a)*U*.04*dt;}}
+  parts=parts.filter(p=>p.life>0&&p.y<H+40);if(parts.length>320)parts.splice(0,parts.length-320);
+  for(const r of rb){r.t+=dt;if(r.t>.5&&r.t<2.2&&Math.random()<dt*16){const a=Math.PI+Math.random()*Math.PI,d=A.rr+(Math.random()-.5)*U*.26;sparkle(W/2+Math.cos(a)*d,H*.62+Math.sin(a)*d,0,U*(.02+Math.random()*.025),.6);}}   // glints along the rainbow
+  rb=rb.filter(r=>r.t<2.8);
+  for(const d of bg){d.y-=d.v*dt;if(d.y<-.1)d.y=1.1;}}
+function stamp(im,x,y,s){g.drawImage(im,x-s/2,y-s/2,s,s);}
+function strip(im,off,y,h){off=Math.round(((off%W)+W)%W*dpr)/dpr;g.drawImage(im,-off,y,W,h);g.drawImage(im,W-off,y,W,h);}
+function drawB(b){const e=b.age<.5?back(b.age/.5):1;if(e<=0)return;
+  const br=Math.sin(b.t*2.2+b.ph)*.028,wv=b.wt<2?b.w*Math.exp(-b.wt*3.5)*Math.cos(b.wt*13):0,r=b.r*e;
+  g.save();g.translate(b.x,b.y);
+  if(wv){g.rotate(b.wa);g.scale(1-wv,1+wv);g.rotate(-b.wa);}   // squash along the bump direction, light stays top-left
+  g.scale(1+br,1-br);stamp(A.bub[b.ci],0,0,r*2*BK);
+  const tw=Math.pow(Math.max(0,Math.sin(b.t*1.1+b.ph*3)),12);if(tw>.05){g.globalAlpha=tw;stamp(A.star,-r*.36,-r*.42,r*.9*tw);g.globalAlpha=1;}   // now and then the highlight glints
+  g.restore();}
+function drawName(){const s='Naomi',n=s.length,fs=U*.105,y0=U*.165,ws=[],cols=['255,112,170','170,120,250','84,178,246','60,200,150','255,140,100'];
+  g.font=`800 ${fs}px ui-rounded,"Trebuchet MS",system-ui,sans-serif`;g.textAlign='center';g.lineJoin='round';
+  let tw=0;for(const ch of s){const w=g.measureText(ch).width;ws.push(w);tw+=w;}
+  const fade=Math.min(1,6-T);
+  for(let pass=0;pass<3;pass++){let x=W/2-tw/2;for(let i=0;i<n;i++){const e=back((T-.2-i*.09)/.5),cx=x+ws[i]/2;x+=ws[i];if(e<=0)continue;
+    g.save();g.translate(cx,y0+Math.sin(T*2.6-i*.8)*U*.007);g.scale(e,e);g.globalAlpha=fade;
+    if(pass===0){g.lineWidth=U*.03;g.strokeStyle='rgba(176,96,170,.35)';g.strokeText(s[i],0,U*.008);}
+    else if(pass===1){g.lineWidth=U*.022;g.strokeStyle='#fff';g.strokeText(s[i],0,0);}
+    else{g.fillStyle=`rgb(${cols[i%cols.length]})`;g.fillText(s[i],0,0);}
+    g.restore();}}}
+function draw(){g.setTransform(dpr,0,0,dpr,0,0);g.globalAlpha=1;
+  g.drawImage(A.bg,0,0,W,H);
+  for(const s of A.tw){const a=Math.pow(Math.max(0,Math.sin(T*s.sp+s.ph)),3);if(a>.04){g.globalAlpha=a*.9;stamp(A.star,s.x*W,s.y*H,s.s*U*(.6+.4*a));}}
+  for(const d of bg){g.globalAlpha=Math.min(1,d.a);stamp(A.bokeh,d.x*W+Math.sin(T*.3+d.ph)*U*.02,d.y*H,d.r*U*2.2);}
+  g.globalAlpha=.8;strip(A.c1,T*U*.012,H-A.h1*.9+Math.sin(T*.4)*U*.006,A.h1);g.globalAlpha=1;strip(A.c2,-T*U*.02,H-A.h2*.78+Math.sin(T*.5+2)*U*.006,A.h2);
+  for(const r of rb){const e=Math.min(1,r.t/.7),s=Math.max(0,1+1.7*Math.pow(e-1,3)+.7*Math.pow(e-1,2));
+    g.globalAlpha=r.t<2?1:Math.max(0,(2.8-r.t)/.8);g.drawImage(A.rain,W/2-A.rw*s/2,H*.62-A.ry*s,A.rw*s,A.rh*s);}
+  g.globalAlpha=1;for(const b of bubbles)drawB(b);
+  for(const p of parts){const a=clamp(p.life/p.max),e=1-a;
+    if(p.k===0){g.globalAlpha=Math.min(1,a*2.5);stamp(A.mini[p.ci],p.x,p.y,p.sz*3.6*(.55+.45*a));}
+    else if(p.k===1){g.globalAlpha=Math.min(1,a*2);stamp(A.star,p.x,p.y,p.sz*3.4*Math.min(1,e*6)*(.7+.3*Math.sin(T*20+p.a*9)));}
+    else if(p.k===2){g.globalAlpha=Math.min(1,a*3);g.save();g.translate(p.x,p.y);g.rotate(p.a+T*2.5);g.scale(Math.cos(T*5+p.a*3),1);stamp(A.conf[p.sh][p.ci],0,0,p.sz*2.6);g.restore();}
+    else if(p.k===3){g.globalAlpha=a;g.strokeStyle=`rgba(${p.c},.9)`;g.lineWidth=U*(.003+.012*a);g.beginPath();g.arc(p.x,p.y,p.sz+(1-a*a)*U*.2,0,7);g.stroke();}
+    else if(p.k===4){g.globalAlpha=a*.7;stamp(A.bub[p.ci],p.x,p.y,p.sz*2*BK*(1+e*.4));}
+    else if(p.k===5){g.globalAlpha=Math.min(1,a*2.5);stamp(A.mini[p.ci],p.x,p.y,p.sz*2*BK*Math.min(1,e*8+.3));}
+    else{g.globalAlpha=a*.75;stamp(A.glow,p.x,p.y,p.sz*2*(1+e*.8));}}
+  g.globalAlpha=1;
+  if(T<6)drawName();}
+let last=null;
+function loop(ts){const dt=last===null?.016:Math.min(.05,(ts-last)/1000);last=ts;update(dt);draw();requestAnimationFrame(loop);}
+init();requestAnimationFrame(loop);
+</script></body></html>
