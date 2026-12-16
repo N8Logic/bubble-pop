@@ -200,4 +200,27 @@ function draw(){g.setTransform(dpr,0,0,dpr,0,0);g.globalAlpha=1;
 let last=null;
 function loop(ts){const dt=last===null?.016:Math.min(.05,(ts-last)/1000);last=ts;update(dt);draw();requestAnimationFrame(loop);}
 init();requestAnimationFrame(loop);
-</script></body></html>
+</script><style>#a2hs{position:fixed;inset:0;z-index:99999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;box-sizing:border-box;text-align:center;font:bold 20px/1.35 system-ui,sans-serif;color:#222;touch-action:manipulation;-webkit-user-select:none;user-select:none}#a2hs[hidden]{display:none}#a2hs>*{max-width:100%;box-sizing:border-box}#a2hs h1{margin:0;font-size:24px}#a2hs ol{margin:0;padding:0;list-style:none;max-width:420px;text-align:left;font-size:19px}#a2hs li{margin:8px 0}#a2hs button{font:inherit;padding:14px 26px;border:0;border-radius:14px;background:#2b8a47;color:#fff;min-width:200px}#a2hs button.alt{background:rgba(0,0,0,.18);color:#222}#a2hs button[hidden]{display:none}</style>
+<div id="a2hs" hidden><h1>Add this game to the Home Screen</h1><p id="a2hsNote" style="margin:0;font-size:17px;font-weight:normal">A grown-up can do this once, then it opens like an app.</p><ol id="a2hsSteps"></ol><button id="a2hsAdd" hidden>Add to Home Screen</button><button id="a2hsGo" class="alt">Got it, let's play</button></div>
+<script>
+(function(){
+var box=document.getElementById('a2hs');if(!box)return;
+var KEY='a2hsSeen',iphone=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1),
+framed=window.self!==window.top,phone=matchMedia('(pointer: coarse)').matches,
+installed=navigator.standalone===true||matchMedia('(display-mode: standalone)').matches,
+forced=location.hash==='#add',seen=false,prompt=null;
+try{seen=localStorage.getItem(KEY)==='1'}catch(e){}
+var theme=document.querySelector('meta[name=theme-color]');box.style.background=theme?theme.content:'#fff';
+var steps=document.getElementById('a2hsSteps'),add=document.getElementById('a2hsAdd');
+function fill(){steps.innerHTML=(iphone?['Tap the <b>Share</b> button (the square with an arrow).','Scroll down and tap <b>Add to Home Screen</b>.','Tap <b>Add</b>.']:['Tap the <b>menu</b> button (three dots).','Tap <b>Add to Home screen</b> or <b>Install app</b>.','Tap <b>Add</b>.']).map(function(t,i){return'<li>'+(i+1)+'. '+t+'</li>'}).join('')}
+fill();
+function show(){add.hidden=!prompt;box.hidden=false}
+['pointerdown','pointerup','touchstart','touchend','mousedown','mouseup'].forEach(function(n){box.addEventListener(n,function(e){e.stopPropagation()})});
+document.getElementById('a2hsGo').onclick=function(){box.hidden=true;try{localStorage.setItem(KEY,'1')}catch(e){}};
+add.onclick=function(){if(prompt){prompt.prompt();prompt=null;add.hidden=true}};
+addEventListener('beforeinstallprompt',function(e){e.preventDefault();prompt=e;if(!box.hidden)add.hidden=false});
+addEventListener('appinstalled',function(){box.hidden=true});
+if(!framed&&!installed&&(forced||(phone&&!seen)))show();
+})();
+</script>
+</body></html>
